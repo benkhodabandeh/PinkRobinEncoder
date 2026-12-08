@@ -13,7 +13,8 @@ archive and the attack surface, and making behavior depend on a third party.
 Build FFmpeg from source in MSYS2 MinGW64 (`scripts/build_ffmpeg_windows.sh`)
 with exactly the audited feature set:
 encoders {libx264, libx265, libfdk-aac, png, mjpeg, prores_ks},
-filters {crop, cropdetect, scale, format, setpts, nlmeans, cas, aresample, libvmaf},
+filters {crop, cropdetect, scale, setsar, format, setpts, hqdn3d, cas, aformat,
+pan, aresample, libvmaf},
 resampler soxr, demuxers/muxers for mp4/mov/mkv/avi/wav/aac/ac3/image2/null,
 protocols file+pipe only, no network, no ffplay, native aac encoder disabled
 to enforce libfdk-aac.

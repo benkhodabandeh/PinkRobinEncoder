@@ -1,9 +1,12 @@
-name: Build Pink Robin Encoder (Nuitka, Windows)
+name: Release build (Windows installer)
+
+# Only tag pushes and manual runs build a release. Every push used to rebuild
+# FFmpeg from source here, which is what drained the Actions minutes; the
+# bundle is now cached on the hash of its build script and rebuilt only when
+# that script changes.
 
 on:
   workflow_dispatch:
-  release:
-    types: [published]
   push:
     tags:
       - "v*"
@@ -11,20 +14,26 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # ---- Job 1: Build custom FFmpeg ----
-  build-ffmpeg:
-    name: Build custom FFmpeg (MSYS2 MinGW64)
+  ffmpeg:
+    name: FFmpeg bundle (cached)
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
-    outputs:
-      artifact_name: ffmpeg-windows
     steps:
       - uses: actions/checkout@v6
 
+      - name: Restore cached bundle
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: bin
+          key: ffmpeg-bundle-${{ hashFiles('scripts/build_ffmpeg_windows.sh') }}
+
       - name: Set up MSYS2 (MinGW64)
+        if: steps.cache.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -32,24 +41,25 @@ jobs:
           install: git
 
       - name: Build tailored FFmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
         run: bash scripts/build_ffmpeg_windows.sh
 
       - name: Package bin/
         shell: pwsh
         run: Compress-Archive -Path bin/* -DestinationPath ffmpeg-windows.zip
 
-      - name: Upload ffmpeg-windows artifact
+      - name: Upload bundle for the app job
         uses: actions/upload-artifact@v6
         with:
           name: ffmpeg-windows
           path: ffmpeg-windows.zip
-          retention-days: 30
+          retention-days: 3
 
-  # ---- Job 2: Build the app (depends on FFmpeg artifact) ----
   build-app:
-    name: Nuitka onefile + single-exe archive
+    name: Nuitka build + installer
     runs-on: windows-latest
-    needs: build-ffmpeg
+    needs: ffmpeg
     steps:
       - uses: actions/checkout@v6
 
@@ -67,7 +77,7 @@ jobs:
       - name: Developer checks (lint/typecheck/test)
         run: python scripts/dev_check.py
 
-      - name: Download custom FFmpeg bundle
+      - name: Download FFmpeg bundle
         uses: actions/download-artifact@v6
         with:
           name: ffmpeg-windows
@@ -78,19 +88,34 @@ jobs:
         run: |
           Expand-Archive -Path "${{ runner.temp }}/ffmpeg-bundle/ffmpeg-windows.zip" -DestinationPath bin -Force
 
-      - name: Nuitka build
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build executable and installer
         run: python build.py --skip-tests
 
-      - name: Upload portable archive
+      - name: Upload installer
         uses: actions/upload-artifact@v6
         with:
-          name: PinkRobinEncoder-windows
-          path: dist/*.7z
-          retention-days: 90
+          name: PinkRobinEncoder-setup
+          path: dist/*-setup.exe
+          retention-days: 7
           compression-level: 0
 
-      - name: Attach .7z to release
+      # A tag push is the release trigger, so the release is created here when
+      # it does not exist yet; re-running a build only replaces the installer.
+      - name: Create or update the GitHub release
         if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" dist/*.7z --clobber
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag `
+              --title "Pink Robin Encoder $tag" `
+              --notes-file docs/RELEASE_NOTES.md `
+              --verify-tag
+          }
+          gh release upload $tag dist/*-setup.exe --clobber

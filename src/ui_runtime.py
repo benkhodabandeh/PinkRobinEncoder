@@ -1,9 +1,11 @@
 # ui_runtime.py
-"""Runtime safety helpers for Pink Robin Encoder.
+"""
+Window-level polish and frame pacing helpers.
 
-This module is intentionally small and dependency-light. It patches only the
-main App instance at startup so the existing GUI can become smoother without a
-large rewrite.
+Tk redraws on its own schedule, so the only thing the application controls is
+how much work it hands the event loop per frame. The helpers here keep that
+work small and predictable: a time-budgeted queue drain, coalesced recomputes,
+and one-time Windows window decoration.
 """
 
 from __future__ import annotations
@@ -11,270 +13,213 @@ from __future__ import annotations
 import logging
 import platform
 import queue
-import signal
 import time
-import types
-from collections import deque
+from collections.abc import Callable
 from typing import Any
 
-import config
 import customtkinter as ctk
+
+import config
 
 logger = logging.getLogger(__name__)
 
-# Performance tuning constants
-UI_QUEUE_BATCH_LIMIT = 24           # Bounded drain so repaints/input get time
-UI_QUEUE_IDLE_TICK_MS = 33          # Calm idle cadence (~30fps, less repaint contention)
-UI_QUEUE_BURST_TICK_MS = 16         # Burst cadence only when queue is deep
-ESTIMATE_DEBOUNCE_MS = 180
-ESTIMATE_DEBOUNCE_FAST_MS = 50      # Fast debounce for rapid changes
-PREVIEW_DEBOUNCE_MS = 200
-PREVIEW_DEBOUNCE_FAST_MS = 120      # Still calm during drag operations
-PROCESS_CANCEL_GRACE_SEC = 2.5
-
-# Adaptive performance tracking
-MAX_QUEUE_HISTORY = 100
-TARGET_FRAME_MS = 16.67             # 60fps target
+# Frame pacing: a 16 ms tick while work is queued keeps the UI at display
+# refresh rate; the idle tick is slower so an idle window costs almost nothing.
+TICK_ACTIVE_MS = 16
+TICK_IDLE_MS = 40
+FRAME_BUDGET_MS = 6.0
 
 
-def install_runtime_guards(app: Any) -> None:
-    """Install smooth-UI helpers on an App instance."""
-    app._ui_queue_batch_limit = UI_QUEUE_BATCH_LIMIT
-    app._ui_queue_idle_tick_ms = UI_QUEUE_IDLE_TICK_MS
-    app._ui_queue_burst_tick_ms = UI_QUEUE_BURST_TICK_MS
-    app._estimate_after_id = None
-    app._preview_after_id = None
-    app._active_toast = None
-    # Performance tracking
-    app._ui_frame_times = deque(maxlen=MAX_QUEUE_HISTORY)
-    app._last_ui_frame_time = time.perf_counter()
-    app._adaptive_debounce = True
-
-    app._process_ui_queue = types.MethodType(_process_ui_queue, app)
-    app._request_estimate_update = types.MethodType(_request_estimate_update, app)
-    app._request_preview_refresh = types.MethodType(_request_preview_refresh, app)
-    app._show_toast = types.MethodType(_show_toast, app)
-    app._terminate_process_tree = types.MethodType(_terminate_process_tree, app)
-    app._get_performance_stats = types.MethodType(_get_performance_stats, app)
+def frame_delay(queue_depth: int) -> int:
+    """Milliseconds until the next UI queue drain."""
+    return TICK_ACTIVE_MS if queue_depth > 0 else TICK_IDLE_MS
 
 
-def _process_ui_queue(self: Any) -> None:
-    """Drain a bounded number of callbacks per frame with adaptive performance.
+class Coalescer:
+    """Collapse a burst of identical requests into one call on the next frame.
 
-    The bounded drain keeps the window responsive and lets Windows repaint/input
-    events run between chunks. Adaptive batching adjusts based on frame time.
+    Slider drags, typing and window resizes all fire many events per frame.
+    Recomputing on every event is what makes a Tk interface feel heavy; this
+    runs the work once, after the burst settles.
     """
-    frame_start = time.perf_counter()
-    processed = 0
-    batch_limit = getattr(self, "_ui_queue_batch_limit", UI_QUEUE_BATCH_LIMIT)
 
-    try:
-        while processed < batch_limit:
-            callback = self.ui_update_queue.get_nowait()
-            if callable(callback):
-                try:
-                    callback()
-                except Exception:
-                    logger.exception("UI callback failed")
-            processed += 1
-    except queue.Empty:
-        pass
+    def __init__(self, widget: Any) -> None:
+        self._widget = widget
+        self._pending: dict[str, str] = {}
+        self._callbacks: dict[str, Callable[[], None]] = {}
 
-    # Track frame time for adaptive performance
-    frame_time_ms = (time.perf_counter() - frame_start) * 1000
-    if hasattr(self, "_ui_frame_times"):
-        self._ui_frame_times.append(frame_time_ms)
-
-    # Adaptive batching: reduce batch limit if frames are slow
-    if frame_time_ms > TARGET_FRAME_MS * 2 and batch_limit > 8:
-        self._ui_queue_batch_limit = max(8, batch_limit - 4)
-    elif frame_time_ms < TARGET_FRAME_MS * 0.5 and batch_limit < UI_QUEUE_BATCH_LIMIT:
-        self._ui_queue_batch_limit = min(UI_QUEUE_BATCH_LIMIT, batch_limit + 2)
-
-    # Schedule next frame with adaptive timing
-    try:
-        if not self.winfo_exists():
-            return
-
-        # Use burst mode for high queue depth, idle mode otherwise
-        queue_depth = self.ui_update_queue.qsize()
-        if queue_depth > 10:
-            delay = getattr(self, "_ui_queue_burst_tick_ms", UI_QUEUE_BURST_TICK_MS)
-        else:
-            delay = getattr(self, "_ui_queue_idle_tick_ms", UI_QUEUE_IDLE_TICK_MS)
-
-        # Adjust delay based on frame time
-        if frame_time_ms > TARGET_FRAME_MS:
-            delay = min(delay + 2, UI_QUEUE_IDLE_TICK_MS)
-
-        self.after(delay, self._process_ui_queue)
-    except Exception:
-        logger.debug(
-            "Stopped UI queue pump because the window is closing.", exc_info=False
-        )
-
-
-def _request_estimate_update(
-    self: Any, delay_ms: int = ESTIMATE_DEBOUNCE_MS, fast: bool = False
-) -> None:
-    """Debounce expensive estimate recalculation during typing/slider moves.
-
-    Args:
-        delay_ms: Base debounce delay in milliseconds
-        fast: If True, use fast debounce for rapid user interactions
-    """
-    try:
-        if getattr(self, "_estimate_after_id", None):
-            self.after_cancel(self._estimate_after_id)
-    except Exception:
-        logger.debug("Estimate debounce cancel raced timer completion.")
-
-    # Adaptive debounce: use faster debounce for rapid changes
-    if fast or getattr(self, "_adaptive_debounce", True):
-        delay_ms = min(delay_ms, ESTIMATE_DEBOUNCE_FAST_MS)
-
-    def _run() -> None:
-        self._estimate_after_id = None
-        if self.winfo_exists():
-            self._update_estimates()
-
-    self._estimate_after_id = self.after(delay_ms, _run)
-
-
-def _request_preview_refresh(
-    self: Any,
-    image_path: str | None = None,
-    delay_ms: int = PREVIEW_DEBOUNCE_MS,
-    fast: bool = False,
-) -> None:
-    """Debounce preview redraws when crop fields/sliders change.
-
-    Args:
-        image_path: Path to the preview image
-        delay_ms: Base debounce delay in milliseconds
-        fast: If True, use fast debounce for drag operations
-    """
-    try:
-        if getattr(self, "_preview_after_id", None):
-            self.after_cancel(self._preview_after_id)
-    except Exception:
-        logger.debug("Preview debounce cancel raced timer completion.")
-
-    # Adaptive debounce: use faster debounce for drag operations
-    if fast or getattr(self, "_adaptive_debounce", True):
-        delay_ms = min(delay_ms, PREVIEW_DEBOUNCE_FAST_MS)
-
-    def _run() -> None:
-        self._preview_after_id = None
-        if not self.winfo_exists():
+    def request(self, key: str, callback: Callable[[], None], delay_ms: int = 0) -> None:
+        self._callbacks[key] = callback
+        if key in self._pending:
             return
         try:
-            import gui_updaters
-
-            gui_updaters.display_preview_image(self, image_path)
+            self._pending[key] = self._widget.after(delay_ms, lambda k=key: self._run(k))
         except Exception:
-            logger.exception("Preview refresh failed")
+            logger.debug("Coalescer could not schedule %r", key)
 
-    self._preview_after_id = self.after(delay_ms, _run)
+    def _run(self, key: str) -> None:
+        self._pending.pop(key, None)
+        callback = self._callbacks.pop(key, None)
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:
+            logger.exception("Coalesced UI update %r failed", key)
+
+    def cancel(self, key: str) -> None:
+        handle = self._pending.pop(key, None)
+        if handle:
+            try:
+                self._widget.after_cancel(handle)
+            except Exception:
+                logger.debug("Coalescer cancel raced completion for %r", key)
+        self._callbacks.pop(key, None)
 
 
-def _show_toast(self: Any, title: str, message: str, duration_ms: int = 2400) -> None:
-    """Small non-blocking notification used for routine success messages."""
+def apply_window_polish(window: ctk.CTk) -> None:
+    """Title, size, centre and decorate the main window for this display."""
+    window.title(f"{config.APP_NAME} {config.APP_VERSION_LABEL}")
+    scale = _window_scale(window)
+    screen_w, screen_h = window.winfo_screenwidth(), window.winfo_screenheight()
+    width = min(int(1440 * scale), int(screen_w * 0.92))
+    height = min(int(900 * scale), int(screen_h * 0.90))
+    x = max(0, (screen_w - width) // 2)
+    y = max(0, (screen_h - height) // 3)
+    window.geometry(f"{width}x{height}+{x}+{y}")
+    window.minsize(int(1080 * scale), int(720 * scale))
+    _enable_dark_title_bar(window)
+
+
+def _window_scale(window: Any) -> float:
     try:
-        if getattr(self, "_active_toast", None) and self._active_toast.winfo_exists():
-            self._active_toast.destroy()
+        return float(window._get_window_scaling())
     except Exception:
-        logger.debug("Previous toast was already destroyed.")
+        return 1.0
+
+
+def _enable_dark_title_bar(window: Any) -> None:
+    """Ask DWM to draw the title bar dark, matching the app surface."""
+    if platform.system() != "Windows":
+        return
+    try:
+        from ctypes import byref, c_int, windll
+
+        window.update_idletasks()
+        hwnd = windll.user32.GetParent(window.winfo_id())
+        enabled = c_int(1)
+        for attribute in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE, pre-20H1 value
+            if windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, attribute, byref(enabled), 4
+            ) == 0:
+                break
+    except Exception:
+        logger.debug("Dark title bar is unavailable on this system.")
+
+
+def _fade_in(window: Any, alpha: float) -> None:
+    """Ease a toast in instead of snapping it onto the screen."""
+    if not window.winfo_exists():
+        return
+    alpha = min(0.97, alpha + 0.16)
+    try:
+        window.attributes("-alpha", alpha)
+    except Exception:
+        return
+    if alpha < 0.97:
+        window.after(16, lambda: _fade_in(window, alpha))
+
+
+def _dismiss_toast(window: Any) -> None:
+    if not window.winfo_exists():
+        return
+    try:
+        alpha = float(window.attributes("-alpha"))
+    except Exception:
+        window.destroy()
+        return
+    if alpha <= 0.08:
+        window.destroy()
+        return
+    try:
+        window.attributes("-alpha", max(0.0, alpha - 0.14))
+    except Exception:
+        window.destroy()
+        return
+    window.after(16, lambda: _dismiss_toast(window))
+
+
+def show_toast(app: Any, title: str, message: str, duration_ms: int = 2600) -> None:
+    """Non-blocking confirmation used for routine successes."""
+    previous = getattr(app, "_active_toast", None)
+    if previous is not None:
+        try:
+            if previous.winfo_exists():
+                previous.destroy()
+        except Exception:
+            logger.debug("Previous toast was already gone.")
 
     try:
-        toast = ctk.CTkToplevel(self)
-        self._active_toast = toast
+        toast = ctk.CTkToplevel(app)
         toast.overrideredirect(True)
         toast.attributes("-topmost", True)
         toast.configure(fg_color=config.Theme.BACKGROUND)
-        frame = ctk.CTkFrame(
+        card = ctk.CTkFrame(
             toast,
             fg_color=config.Theme.SURFACE,
-            corner_radius=config.Theme.CORNER_RADIUS + 6,
+            corner_radius=config.Theme.CORNER_RADIUS + 4,
             border_width=1,
-            border_color=config.Theme.PRIMARY,
+            border_color=config.Theme.BORDER,
         )
-        frame.pack(fill="both", expand=True, padx=1, pady=1)
+        card.pack(fill="both", expand=True, padx=1, pady=1)
         ctk.CTkLabel(
-            frame, text=title, font=(config.Theme.FONT_FAMILY, 12, "bold"), text_color=config.Theme.TEXT_PRIMARY
+            card,
+            text=title,
+            font=(config.Theme.FONT_FAMILY, 12, "bold"),
+            text_color=config.Theme.TEXT_PRIMARY,
         ).pack(anchor="w", padx=14, pady=(10, 0))
         ctk.CTkLabel(
-            frame,
+            card,
             text=message,
             font=(config.Theme.FONT_FAMILY, 11),
             text_color=config.Theme.TEXT_SECONDARY,
             wraplength=340,
             justify="left",
         ).pack(anchor="w", padx=14, pady=(3, 10))
-        self.update_idletasks()
-        x = self.winfo_rootx() + max(24, self.winfo_width() - 430)
-        y = self.winfo_rooty() + max(24, self.winfo_height() - 140)
+
+        app.update_idletasks()
+        x = app.winfo_rootx() + max(24, app.winfo_width() - 420)
+        y = app.winfo_rooty() + max(24, app.winfo_height() - 150)
         toast.geometry(f"400x92+{x}+{y}")
-        toast.after(
-            duration_ms, lambda: toast.destroy() if toast.winfo_exists() else None
-        )
+        toast.attributes("-alpha", 0.0)
+        _fade_in(toast, 0.0)
+        toast.after(duration_ms, lambda: _dismiss_toast(toast))
+        app._active_toast = toast
     except Exception:
         logger.info("Toast fallback: %s - %s", title, message)
+        app._set_status(f"{title}: {message}")
+
+
+def drain_queue(app: Any) -> int:
+    """Run queued UI callbacks until the frame budget is spent.
+
+    Returns the number of callbacks executed. A time budget rather than a
+    fixed count keeps a heavy callback from stalling the window for a whole
+    frame, and keeps light frames from being needlessly split.
+    """
+    started = time.perf_counter()
+    executed = 0
+    while True:
         try:
-            import gui_updaters
-
-            gui_updaters.handle_status_update(self, f"{title}: {message}")
-        except Exception:
-            logger.debug("Toast status fallback failed; window is closing.")
-
-
-def _terminate_process_tree(
-    self: Any, process: Any, description: str = "process"
-) -> None:
-    """Terminate an FFmpeg process with Windows-aware escalation."""
-    if not process or process.poll() is not None:
-        return
-    pid = getattr(process, "pid", "unknown")
-    logger.info("Cancelling %s PID %s", description, pid)
-
-    try:
-        if platform.system() == "Windows":
-            try:
-                process.send_signal(signal.CTRL_BREAK_EVENT)
-                logger.info("Sent CTRL_BREAK_EVENT to PID %s", pid)
-            except Exception:
-                process.terminate()
-                logger.info("Sent terminate signal to PID %s", pid)
-        else:
-            process.terminate()
+            callback = app.ui_update_queue.get_nowait()
+        except queue.Empty:
+            break
         try:
-            process.wait(timeout=PROCESS_CANCEL_GRACE_SEC)
-            return
+            if callable(callback):
+                callback()
+                executed += 1
         except Exception:
-            logger.debug("Process ignored graceful terminate; escalating to kill.")
-        if process.poll() is None:
-            process.kill()
-            logger.warning("Killed unresponsive %s PID %s", description, pid)
-    except Exception:
-        logger.exception("Failed to terminate %s PID %s", description, pid)
-
-
-def _get_performance_stats(self: Any) -> dict[str, Any]:
-    """Get current UI performance statistics for debugging/monitoring."""
-    frame_times = list(getattr(self, "_ui_frame_times", []))
-    if not frame_times:
-        return {"status": "no_data"}
-
-    avg_frame_ms = sum(frame_times) / len(frame_times)
-    max_frame_ms = max(frame_times)
-    fps = 1000 / avg_frame_ms if avg_frame_ms > 0 else 0
-
-    return {
-        "avg_frame_ms": round(avg_frame_ms, 2),
-        "max_frame_ms": round(max_frame_ms, 2),
-        "estimated_fps": round(fps, 1),
-        "frame_samples": len(frame_times),
-        "queue_depth": self.ui_update_queue.qsize(),
-        "batch_limit": getattr(self, "_ui_queue_batch_limit", UI_QUEUE_BATCH_LIMIT),
-        "adaptive_debounce": getattr(self, "_adaptive_debounce", True),
-    }
+            logger.exception("UI callback failed")
+        if (time.perf_counter() - started) * 1000 >= FRAME_BUDGET_MS:
+            break
+    return executed

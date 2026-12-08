@@ -1,4 +1,3 @@
 customtkinter
 Pillow
 packaging
-scenedetect

@@ -14,9 +14,11 @@
 #     - png, mjpeg  (preview/final stills in analysis.py)
 #     - prores_ks   (VMAF upscale temp .mov in qc_tool.py)
 #   Filters:
-#     - crop, cropdetect, scale, format, setpts   (encode + analysis + QC)
-#     - nlmeans, cas                              (denoise/sharpen presets)
-#     - aresample (with soxr)                     (48 kHz mastering)
+#     - crop, cropdetect, scale, setsar, format  (encode + analysis)
+#     - setpts                                   (VMAF filter graph in QC tool)
+#     - hqdn3d, cas                              (denoise/sharpen stage)
+#     - aformat, pan                             (surround -> stereo downmix)
+#     - aresample (with soxr)                    (48 kHz mastering)
 #     - libvmaf                                   (QC tool, required)
 #   Resampler:
 #     - libsoxr (AUDIO_RESAMPLE_FILTER=aresample=resampler=soxr)
@@ -537,7 +539,7 @@ fi
 
 echo ""
 echo "Required filters (must all be YES):"
-for f in crop cropdetect scale format setpts nlmeans cas aresample libvmaf null; do
+for f in crop cropdetect scale setsar format setpts hqdn3d cas aformat pan aresample libvmaf null; do
     if "$BIN/ffmpeg.exe" -hide_banner -filters 2>/dev/null | grep -q " $f "; then
         echo "  $f: YES"
     else

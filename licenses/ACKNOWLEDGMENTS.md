@@ -27,7 +27,6 @@ Each is used under its respective license.
 |---------|---------|
 | customtkinter | MIT |
 | Pillow | Historical Permission Notice |
-| scenedetect | BSD-3 |
 | packaging | BSD-2 / Apache 2.0 |
 
 ## License Texts

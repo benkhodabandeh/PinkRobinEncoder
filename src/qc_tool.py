@@ -552,7 +552,7 @@ class QCToolWindow(ctk.CTkToplevel):
                 "-profile:v",
                 "3",
                 "-vf",
-                f"scale={target_w}:{target_h}",
+                f"scale={target_w}:{target_h}:flags={config.SCALE_FLAGS}",
                 self.temp_upscaled_file,
             ]
 

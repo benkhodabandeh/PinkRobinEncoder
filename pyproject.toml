@@ -4,12 +4,12 @@ build-backend = "setuptools.backends._legacy:_Backend"
 
 [project]
 name = "pink-robin-encoder"
-version = "2026.7.7"
-description = "Pink Robin Encoder - cinema-grade FFmpeg encoding with a smooth workflow (Windows)"
+version = "2.0.0b1"
+description = "Pink Robin Encoder - a Windows desktop video encoder with a guided setup, presets and a one-click installer"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "GPL-3.0-only"}
-keywords = ["ffmpeg", "video-encoder", "x264", "x265", "customtkinter", "windows"]
+keywords = ["ffmpeg", "video-encoder", "x264", "x265", "hevc", "customtkinter", "windows"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Win32 (MS Windows)",
@@ -43,6 +43,11 @@ extend-exclude = ["build", "dist", ".venv"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4", "S"]
 ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+# app.py imports bootstrap ahead of CustomTkinter so the process claims
+# per-monitor-v2 DPI awareness before the toolkit asks for v1.
+"src/app.py" = ["I001"]
 
 [tool.mypy]
 python_version = "3.12"

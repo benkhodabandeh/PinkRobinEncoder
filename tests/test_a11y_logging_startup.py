@@ -19,12 +19,6 @@ class _StubApp:
         self.ui_update_queue = queue.Queue()
 
 
-def test_describe_action_known_and_unknown():
-    assert a11y.describe_action("preset_on") == "Preset selected"
-    assert a11y.describe_action("job_queued") == "Job added to the plan"
-    assert a11y.describe_action("something-new") == "something-new"
-
-
 def test_announce_queues_message():
     app = _StubApp()
     a11y.announce(app, "Hello")
@@ -76,8 +70,8 @@ def test_validate_presets_negative():
         _validate_single("THE_CAPO", bad)
 
     bad2 = copy.deepcopy(config.FAST_PRESETS["THE_HITMAN"])
-    bad2["audio_codec"] = "aac"
-    with pytest.raises(ValueError, match="libfdk_aac"):
+    del bad2["encoder_preset"]
+    with pytest.raises(ValueError, match="encoder_preset"):
         _validate_single("THE_HITMAN", bad2)
 
 

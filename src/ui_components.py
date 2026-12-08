@@ -5,7 +5,6 @@ This helps to keep the main application logic and other GUI modules clean.
 """
 
 import logging
-import os
 import webbrowser
 from tkinter import messagebox
 
@@ -189,17 +188,12 @@ class CompletionDialog(ctk.CTkToplevel):
         self.after(100, self.lift)
 
     def open_folder(self):
-        try:
-            if os.path.exists(self.output_path):
-                webbrowser.open(os.path.realpath(self.output_path))
-            else:
-                messagebox.showwarning(
-                    "Path Not Found",
-                    f"Could not find path: {self.output_path}",
-                    parent=self,
-                )
-        except Exception as e:
-            logger.error(f"Failed to open output folder: {e}")
+        if not utils.open_path(self.output_path):
+            messagebox.showwarning(
+                "Path not found",
+                f"Could not open: {self.output_path}",
+                parent=self,
+            )
         self.close_dialog()
 
     def close_dialog(self):
@@ -235,7 +229,7 @@ class UpdateDialog(ctk.CTkToplevel):
 
         message = (
             f"A new version of {config.APP_NAME} is ready for you.\n\n"
-            f"  Your Version: {config.APP_VERSION}\n"
+            f"  Your Version: {config.APP_VERSION_LABEL}\n"
             f"  Latest Version: {self.update_info.get('latest_version', 'N/A')}"
         )
         ctk.CTkLabel(

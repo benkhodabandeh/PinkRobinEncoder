@@ -1,19 +1,19 @@
 name: Build custom FFmpeg (Windows)
 
+# Manual rebuild only: the release workflow restores this bundle from the
+# Actions cache, so a from-source build is a deliberate act.
+
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - scripts/build_ffmpeg_windows.sh
-      - .github/workflows/build-ffmpeg.yml
+
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-ffmpeg:
     name: MSYS2 MinGW64 custom FFmpeg
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v6
 
@@ -25,6 +25,7 @@ jobs:
           install: git
 
       - name: Build tailored FFmpeg
+        shell: msys2 {0}
         run: bash scripts/build_ffmpeg_windows.sh
 
       - name: Package bin/
@@ -36,4 +37,4 @@ jobs:
         with:
           name: ffmpeg-windows
           path: ffmpeg-windows.zip
-          retention-days: 30
+          retention-days: 7

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Windows-only Nuitka build for Pink Robin Encoder.
 
-Produces a single all-in-one executable (Nuitka onefile):
-    dist/PinkRobinEncoder.exe
+Produces a single all-in-one executable (Nuitka onefile) and wraps it in a
+Windows installer:
+    dist/PinkRobinEncoder.exe            (embedded payload)
+    dist/PinkRobinEncoder-2.0-beta-setup.exe
 The custom FFmpeg bundle (bin/ffmpeg.exe, bin/ffprobe.exe + DLLs) and
 app data files (icon, logo, VMAF model) are embedded inside the exe and
-unpacked to a cache dir automatically at first launch.
+unpacked to a cache dir automatically at first launch. Only the installer is
+published; there is no portable archive.
 
 Prerequisites (Windows):
     py -3.12 -m venv .venv
@@ -14,6 +17,8 @@ Prerequisites (Windows):
     # Provide the custom FFmpeg bundle first:
     #   Option A (CI): download the ffmpeg-windows artifact into ./bin
     #   Option B (local): bash scripts/build_ffmpeg_windows.sh (MSYS2 MinGW64)
+    # Inno Setup 6 (https://jrsoftware.org/isdl.php) must be installed to
+    # produce the release installer.
 
 Usage:
     python build.py [--skip-tests]
@@ -31,9 +36,11 @@ ROOT = Path(__file__).parent.resolve()
 SRC = ROOT / "src"
 DIST = ROOT / "dist"
 BIN = ROOT / "bin"
-VER = "V1.0"
+VER = "v2.0-Beta"
+# Slug used in file names; keep it free of spaces and uppercase letters.
+VER_SLUG = "2.0-beta"
 # Nuitka requires a fully-numeric version for its VERSIONINFO resource.
-NUITKA_VERSION = "1.0.0.0"
+NUITKA_VERSION = "2.0.0.0"
 NAME = "PinkRobinEncoder"
 
 REQUIRED_BIN_FILES = (
@@ -71,6 +78,45 @@ def check_ffmpeg_bundle() -> None:
         print("  ...or download the ffmpeg-windows CI artifact into ./bin", file=sys.stderr)
         sys.exit(1)
     print(f"FFmpeg bundle OK: {', '.join(REQUIRED_BIN_FILES)} present.")
+
+
+def find_iscc() -> str | None:
+    """Locate the Inno Setup compiler, on PATH or in its default installs."""
+    for name in ("ISCC", "iscc"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for candidate in (
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def build_installer() -> Path:
+    """Compile the Inno Setup script around the freshly built executable."""
+    iscc = find_iscc()
+    if not iscc:
+        print(
+            "ERROR: Inno Setup 6 is required to build the installer.\n"
+            "  Install it from https://jrsoftware.org/isdl.php and re-run.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not (ROOT / "LICENSE").is_file():
+        print("ERROR: LICENSE is missing; the installer references it.", file=sys.stderr)
+        sys.exit(1)
+
+    script = ROOT / "installer" / "pinkrobinencoder.iss"
+    run([iscc, f"/DAppVersion={VER_SLUG}", "/Qp", str(script)])
+
+    output = DIST / f"{NAME}-{VER_SLUG}-setup.exe"
+    if not output.is_file():
+        print(f"ERROR: expected installer missing: {output}", file=sys.stderr)
+        sys.exit(1)
+    return output
 
 
 def main() -> None:
@@ -118,7 +164,6 @@ def main() -> None:
         # find_resource_path resolves them from sys._MEIPASS/bin/ at runtime.
         *[f"--include-data-files={f}=bin/{f.name}" for f in sorted(BIN.iterdir()) if f.is_file()],
         f"--include-data-dir={BIN}=bin",
-        "--include-package-data=scenedetect",
         "--nofollow-import-to=tests,pytest",
         "--assume-yes-for-downloads",
         "--show-progress",
@@ -142,12 +187,9 @@ def main() -> None:
     subprocess.check_call([str(dst_exe), "--version"])
     print("Smoke test OK: frozen exe launches and reports version.")
 
-    # Archive the single exe (no wrapper folder - it is fully self-contained).
-    archive_path = DIST / f"{NAME}.{VER}.windows.7z"
-    _7z = shutil.which("7z") or shutil.which("7za") or shutil.which("7zz") or r"C:\Program Files\7-Zip\7z.exe"
-    subprocess.check_call([_7z, "a", "-mx=9", str(archive_path), dst_exe.name], cwd=str(DIST))
-
-    print(f"Release: {archive_path}")
+    # Wrap the self-contained exe in the release installer.
+    installer_path = build_installer()
+    print(f"Release: {installer_path}")
 
 
 if __name__ == "__main__":

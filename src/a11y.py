@@ -70,18 +70,3 @@ def add_focus_ring(widget: Any, ring_color: str = FOCUS_RING_COLOR) -> None:
         widget.bind("<FocusOut>", _on_focus_out, add="+")
     except Exception:
         logger.debug("a11y focus ring setup failed", exc_info=False)
-
-
-def describe_action(action: str) -> str:
-    """Human-readable descriptions for status announcements."""
-    descriptions = {
-        "preset_on": "Preset selected",
-        "preset_off": "Preset deselected",
-        "job_queued": "Job added to the plan",
-        "job_removed": "Job removed from the plan",
-        "queue_moved": "Plan item moved",
-        "cancelled": "Operation cancelled",
-        "develop_started": "Development started",
-        "develop_done": "Development complete",
-    }
-    return descriptions.get(action, action)

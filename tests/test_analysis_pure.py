@@ -89,3 +89,17 @@ def test_source_details_text():
     no_audio = {"video_stream": {"codec_name": "h264", "pix_fmt": "yuv420p",
                                  "color_transfer": ""}, "audio_stream": None}
     assert "No Audio" in analysis.get_source_details_text(no_audio)
+
+
+def test_source_details_report_the_sampled_characteristics():
+    info = {
+        "video_stream": {"codec_name": "h264", "pix_fmt": "yuv420p"},
+        "audio_stream": None,
+        "characteristics": {"detail": 15.2, "motion": 0.3},
+    }
+    text = analysis.get_source_details_text(info)
+    assert "Detail: Very detailed 15.2" in text
+    assert "Motion: Static 0.3" in text
+    # Without a sample the line is simply absent, never invented.
+    bare = {"video_stream": {"codec_name": "h264"}, "audio_stream": None}
+    assert "Detail:" not in analysis.get_source_details_text(bare)
