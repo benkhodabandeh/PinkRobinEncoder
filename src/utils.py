@@ -656,7 +656,8 @@ def check_for_updates(current_version: str, settings: dict[str, Any]) -> dict[st
             config.UPDATE_URL,
             headers={"User-Agent": f"{config.APP_NAME}/{current_version}"},
         )
-        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
+        # Constant https URL above; no user input reaches the scheme.
+        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310  # nosec B310
             if response.status != 200:
                 logger.warning("Update check returned HTTP %s", response.status)
                 return None

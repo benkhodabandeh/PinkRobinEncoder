@@ -65,7 +65,9 @@ FDK_AAC_VERSION="2.0.3"
 SOXR_VERSION="0.1.3"
 
 # ---- Detect environment ----
-if [ ! -d "/mingw64/bin" ]; then
+# /mingw64 only exists once the mingw-w64 toolchain has been installed, so a
+# fresh CI runner (or a first local run) has to be recognised by MSYSTEM too.
+if [ "${MSYSTEM:-}" != "MINGW64" ] && [ ! -d "/mingw64/bin" ]; then
     echo "ERROR: This script must be run from the MSYS2 MinGW64 shell."
     echo "Open MSYS2, click 'MinGW 64-bit' in the taskbar, then re-run:"
     echo "  bash scripts/build_ffmpeg_windows.sh"
