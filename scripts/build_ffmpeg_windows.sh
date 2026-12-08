@@ -107,7 +107,6 @@ for attempt in $(seq 1 "$PACMAN_TRIES"); do
         mingw-w64-x86_64-meson \
         mingw-w64-x86_64-ninja \
         mingw-w64-x86_64-pkgconf \
-        mingw-w64-vmaf \
         git \
         make \
         curl; then
@@ -138,10 +137,10 @@ echo "  Verifying libvmaf (required)..."
 export PKG_CONFIG_PATH="/ucrt64/lib/pkgconfig:/mingw64/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 if ! pkg-config --exists 'libvmaf >= 2.0.0'; then
     echo "ERROR: libvmaf >= 2.0.0 not found via pkg-config after installing"
-    echo "       mingw-w64-x86_64-vmaf. The QC tool requires the libvmaf filter."
+    echo "       It comes from the ucrt64 repo. The QC tool requires the libvmaf filter."
     echo ""
     echo "  Debug manually with:"
-    echo "    pacman -Sy && pacman -S mingw-w64-x86_64-vmaf"
+    echo "    pacman -Sy ucrt64/mingw-w64-vmaf"
     echo "    pkg-config --modversion libvmaf"
     exit 1
 fi
