@@ -124,7 +124,7 @@ done
 # libvmaf is not packaged for the mingw64 repo; it comes from
 # the ucrt64 repo and lands under /ucrt64.
 echo "  Installing libvmaf (ucrt64 repo)..."
-if ! pacman -Sy --needed --noconfirm ucrt64/mingw-w64-vmaf; then
+if ! pacman -Sy --needed --noconfirm mingw-w64-ucrt-x86_64-vmaf; then
     echo "ERROR: Could not install libvmaf from the ucrt64 repo."
     exit 1
 fi
@@ -140,7 +140,7 @@ if ! pkg-config --exists 'libvmaf >= 2.0.0'; then
     echo "       It comes from the ucrt64 repo. The QC tool requires the libvmaf filter."
     echo ""
     echo "  Debug manually with:"
-    echo "    pacman -Sy ucrt64/mingw-w64-vmaf"
+    echo "    pacman -Sy mingw-w64-ucrt-x86_64-vmaf"
     echo "    pkg-config --modversion libvmaf"
     exit 1
 fi
