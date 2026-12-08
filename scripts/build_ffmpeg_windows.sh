@@ -122,12 +122,20 @@ for attempt in $(seq 1 "$PACMAN_TRIES"); do
     echo "  pacman attempt $attempt/$PACMAN_TRIES failed (likely mirror hiccup) -- retrying in 5s..."
     sleep 5
 done
+# libvmaf is not packaged for the mingw64 repo; it comes from
+# the ucrt64 repo and lands under /ucrt64.
+echo "  Installing libvmaf (ucrt64 repo)..."
+if ! pacman -Sy --needed --noconfirm ucrt64/mingw-w64-vmaf; then
+    echo "ERROR: Could not install libvmaf from the ucrt64 repo."
+    exit 1
+fi
+
 echo "  Dependencies installed."
 
 # Verify libvmaf (REQUIRED - QC tool has no fallback).
 echo ""
 echo "  Verifying libvmaf (required)..."
-export PKG_CONFIG_PATH="/mingw64/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+export PKG_CONFIG_PATH="/ucrt64/lib/pkgconfig:/mingw64/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 if ! pkg-config --exists 'libvmaf >= 2.0.0'; then
     echo "ERROR: libvmaf >= 2.0.0 not found via pkg-config after installing"
     echo "       mingw-w64-x86_64-vmaf. The QC tool requires the libvmaf filter."
@@ -345,7 +353,7 @@ echo ""
 echo "[7/8] Configuring tailored FFmpeg..."
 cd ffmpeg-src
 
-export PKG_CONFIG_PATH="$BUILD_DIR/x264-install/lib/pkgconfig:$BUILD_DIR/x265-install/lib/pkgconfig:$BUILD_DIR/fdk-aac-install/lib/pkgconfig:$BUILD_DIR/soxr-install/lib/pkgconfig:/mingw64/lib/pkgconfig"
+export PKG_CONFIG_PATH="$BUILD_DIR/x264-install/lib/pkgconfig:$BUILD_DIR/x265-install/lib/pkgconfig:$BUILD_DIR/fdk-aac-install/lib/pkgconfig:$BUILD_DIR/soxr-install/lib/pkgconfig:/ucrt64/lib/pkgconfig"
 
 # soxr's CMake does not install a .pc file; synthesize one if missing.
 SOXR_PCDIR="$BUILD_DIR/soxr-install/lib/pkgconfig"
@@ -482,12 +490,12 @@ for dll in libgcc_s_seh-1.dll libwinpthread-1.dll libstdc++-6.dll \
     fi
 done
 
-# libvmaf runtime DLL
-if [ -f "/mingw64/bin/libvmaf.dll" ]; then
-    cp "/mingw64/bin/libvmaf.dll" "$BIN/"
+# libvmaf runtime DLL (installed with the ucrt64 package)
+if [ -f "/ucrt64/bin/libvmaf.dll" ]; then
+    cp "/ucrt64/bin/libvmaf.dll" "$BIN/"
     echo "  Copied: libvmaf.dll"
 else
-    echo "  ERROR: libvmaf.dll missing in /mingw64/bin -- QC tool would fail."
+    echo "  ERROR: libvmaf.dll missing in /ucrt64/bin -- QC tool would fail."
     exit 1
 fi
 
