@@ -103,12 +103,11 @@ for attempt in $(seq 1 "$PACMAN_TRIES"); do
         mingw-w64-x86_64-toolchain \
         mingw-w64-x86_64-cmake \
         mingw-w64-x86_64-nasm \
-        mingw-w64-x86_64-yasm \
         mingw-w64-x86_64-autotools \
         mingw-w64-x86_64-meson \
         mingw-w64-x86_64-ninja \
         mingw-w64-x86_64-pkgconf \
-        mingw-w64-x86_64-vmaf \
+        mingw-w64-vmaf \
         git \
         make \
         curl; then
