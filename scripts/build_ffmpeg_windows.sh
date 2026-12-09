@@ -481,7 +481,7 @@ fi
 
 # MinGW runtime DLLs
 for dll in libgcc_s_seh-1.dll libwinpthread-1.dll libstdc++-6.dll \
-           libbz2-1.dll libiconv-2.dll liblzma-5.dll zlib1.dll \
+           libbz2-1.dll libiconv-2.dll liblzma-5.dll zlib1.dll libz-1.dll \
            libatomic-1.dll libgomp-1.dll libssp-0.dll; do
     if [ -f "/mingw64/bin/$dll" ]; then
         cp "/mingw64/bin/$dll" "$BIN/"

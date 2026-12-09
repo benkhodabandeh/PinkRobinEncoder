@@ -1,9 +1,10 @@
-# Tuning — measured, not guessed
+# Tuning — measured values
 
 Every quality number in `config.py` and `planner.py` comes from the sweeps below.
-They were produced with the same FFmpeg features the app uses (libx264, libx265
-10-bit, libvmaf with `bin/vmaf_v0.6.1.json`) so the encoders, the metric and the
-pipeline match the shipped product.
+They were produced with the same FFmpeg features the app uses (libx264, libx265,
+libvmaf with `bin/vmaf_v0.6.1.json`) so the encoders, the metric and the pipeline
+match the shipped product. The x265 sweeps used a 10-bit encoder; the shipped
+build is 8-bit, and the 8-bit section below records the difference.
 
 ## Reference set
 
@@ -130,7 +131,7 @@ equal quality) and by delivery size (`ABR_RESOLUTION_EXPONENT`: x264 needed
 3.1x the bits for 4x the pixels = 0.80, x265 2.4x = 0.70).
 
 4K x265 reference points: 6000 kbps → 96.97 / 97.50, 9000 → 97.57 / 99.33,
-12000 → 97.85, 16000 → 98.04. This is why `THE_GHOST` no longer forces 4K from
+12000 → 97.85, 16000 → 98.04. This is why Web H.265 no longer forces 4K from
 a 1080p source, and why its bitrates scale with output pixels instead of being
 fixed.
 
@@ -164,8 +165,8 @@ for ≤ 0.14 VMAF, and the deblock/psy tweaks measured inside the noise floor.
 | psy-rd 2.0 / psy-rdoq 2.0 | 95.59 | 97.34 | 2089 |
 
 `sao=0` is free (+0.15 / +0.22 for +1 % / 0 % bits) and is now set on both HEVC
-presets. `aq-mode 3` is only worth it where the bitrate is fixed (`THE_GHOST`,
-two-pass ABR); the CRF preset (`THE_ROCKET`) uses the default mode.
+presets. `aq-mode 3` is only worth it where the bitrate is fixed (Web H.265,
+two-pass ABR); the CRF preset (Express H.265) uses the default mode.
 
 ## 8-bit versus 10-bit HEVC
 

@@ -30,8 +30,8 @@ src/logger_setup.py   File+console logging, PRE_JSON_LOGS=1 for JSON lines
 the same left rail; `set_mode` only swaps which one is packed, so state, preview
 and queue survive a switch.
 
-- **Simple** collects four answers (quality intent, speed budget, delivery size,
-  constant quality or target size) and calls
+- **Simple** collects five answers (quality intent, speed budget, delivery size,
+  constant quality or target size, and codec) and calls
   `planner.build_guided_plan(facts, ...)`. The plan chooses the codec
   (HEVC at 10-bit/≥1440p, H.264 otherwise), CRF, encoder preset, denoise and
   sharpening, audio bitrate and channel handling.
@@ -102,7 +102,7 @@ full-resolution detail and sharpening repairs the rescale, not the source.
 ## Build & release
 
 - FFmpeg: `scripts/build_ffmpeg_windows.sh` (MSYS2 MinGW64, also in CI:
-  `.github/workflows/build-ffmpeg.yml` → `ffmpeg-windows` artifact).
+  `.github/workflows/build-app.yml` → `ffmpeg-windows` artifact).
 - App: `python build.py` (Nuitka onefile → `dist/PinkRobinEncoder.exe`, then
   Inno Setup 6 wraps it as `dist/PinkRobinEncoder-<version>-setup.exe`). The
   portable `.7z` archive is no longer published. Entry:
