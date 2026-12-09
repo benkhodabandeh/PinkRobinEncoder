@@ -5,8 +5,8 @@ Status: accepted.
 ## Context
 
 Prebuilt FFmpeg distributions bundle dozens of external libraries the app
-never invokes (ass, zimg, openjpeg, vpx, opus, ...), inflating the portable
-archive and the attack surface, and making behavior depend on a third party.
+never invokes (ass, zimg, openjpeg, vpx, opus, ...), inflating the download
+and the attack surface, and making behavior depend on a third party.
 
 ## Decision
 
@@ -23,6 +23,6 @@ to enforce libfdk-aac.
 
 - `tests/test_ffmpeg_usage_contract.py` fails if `src/` gains a dependency
   the build lacks — update both together.
-- Build takes 5–15 min; CI caches nothing by design (reproducibility first).
+- Build takes 10-20 min; CI caches the bundle, keyed by the script's hash.
 - Step 8 of the script verifies the tailored feature set and fails the
   build on any MISSING requirement.

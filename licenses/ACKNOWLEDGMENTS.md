@@ -11,15 +11,12 @@ Each is used under its respective license.
 | **x265** | GPLv2 | https://www.videolan.org/developers/x265.html |
 | **libvmaf** | BSD-2-Clause | https://github.com/Netflix/vmaf |
 | **libsoxr** | LGPLv2 | https://sourceforge.net/projects/soxr |
-| **SDL2** | zlib | https://libsdl.org |
-| **libva** | MIT | https://github.com/intel/libva |
 | **zlib** | zlib | https://zlib.net |
 | **bzip2** | bzip2 License | https://sourceware.org/bzip2 |
 | **liblzma (XZ)** | Public Domain | https://tukaani.org/xz |
 | **libiconv** | LGPLv2 | https://www.gnu.org/software/libiconv |
 | **libgcc / libstdc++** | GPLv3 + Runtime Exception | https://gcc.gnu.org |
 | **libwinpthread** | LGPLv2 | https://mingw-w64.org |
-| **libzimg** | GPLv2 | https://github.com/sekrit-twc/zimg |
 
 ## Python Dependencies (installed via pip)
 
