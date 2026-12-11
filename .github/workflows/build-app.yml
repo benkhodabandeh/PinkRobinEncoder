@@ -27,7 +27,7 @@ jobs:
 
       - name: Restore cached bundle
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: bin
           key: ffmpeg-bundle-${{ hashFiles('scripts/build_ffmpeg_windows.sh') }}
